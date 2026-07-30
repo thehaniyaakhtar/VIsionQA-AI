@@ -1,12 +1,32 @@
-from app.vector_store import search
+def search(embedding, top_k=3):
 
+    vector = embedding.cpu().numpy().astype(np.float32)
 
-def search_similar_images(embedding, top_k=3):
-    """
-    Search the FAISS index.
-    """
-
-    return search(
-        embedding,
-        top_k=top_k
+    vector = np.expand_dims(
+        vector,
+        axis=0
     )
+
+    scores, indices = index.search(
+        vector,
+        top_k
+    )
+
+    results = []
+
+    for score, idx in zip(
+        scores[0],
+        indices[0]
+    ):
+
+        if idx == -1:
+            continue
+
+        results.append(
+            {
+                "filename": metadata[idx],
+                "similarity": float(score)
+            }
+        )
+
+    return results

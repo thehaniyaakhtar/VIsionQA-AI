@@ -36,21 +36,35 @@ def add_image(filename, embedding):
     metadata.append(filename)
     save()
 
-def search(embedding, top_k = 3):
-    # Search for the closest image embedding
+def search(embedding, top_k=3):
+
     vector = embedding.cpu().numpy().astype(np.float32)
-    vector = np.epand_dims(vector, axis = 0)
-    scores, indices = index.search(vector, top_k)
+
+    vector = np.expand_dims(
+        vector,
+        axis=0
+    )
+
+    scores, indices = index.search(
+        vector,
+        top_k
+    )
+
     results = []
-    for score, idx in zip(score[0], indices[0]):
+
+    for score, idx in zip(
+        scores[0],
+        indices[0]
+    ):
+
         if idx == -1:
             continue
-        
+
         results.append(
             {
                 "filename": metadata[idx],
-                "similarity": float(score),
+                "similarity": float(score)
             }
         )
-    
+
     return results

@@ -32,16 +32,21 @@ async def caption_image(image: UploadFile = File(...)):
         with open(save_path, "wb") as buffer:
             shutil.copyfileobj(image.file, buffer)
 
-        pil_image = Image.open(save_path)
+        pil_image = Image.open(save_path).convert("RGB")
+
+        print("IMAGE TYPE:", type(pil_image))
+        print("IMAGE MODE:", pil_image.mode)
+        print("IMAGE SIZE:", pil_image.size)
 
         caption = generate_caption(pil_image)
+        
+        
+        # embedding = get_image_embedding(pil_image)
 
-        embedding = get_image_embedding(pil_image)
-
-        add_image(
-            image.filename,
-            embedding
-        )
+        # add_image(
+        #     image.filename,
+        #     embedding
+        # )
 
         return {
             "filename": image.filename,
@@ -49,10 +54,13 @@ async def caption_image(image: UploadFile = File(...)):
         }
 
     except Exception as e:
-        return JSONResponse(
-            status_code=400,
-            content={"error": str(e)}
-        )
+        import traceback
+
+        print("\n===== CAPTION ERROR =====")
+        traceback.print_exc()
+        print("=========================\n")
+
+        raise
 
 
 # -------------------------------------

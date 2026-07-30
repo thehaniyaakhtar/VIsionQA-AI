@@ -26,26 +26,21 @@ caption_model.eval()
 vqa_model.eval()
 
 def generate_caption(image):
-    # Generate a caption for a Pillow image
-    # Convert the image into tensors
-    
-    # BLIP cannot use Pillow image directly
-    # processor transforms it into format BLIP expects
+
     inputs = processor(
-        image = image,
-        return_tensors = "pt"
+        images=image,
+        return_tensors="pt"
     )
-    
-    # Disable gradient calculations
+
     with torch.no_grad():
         output = caption_model.generate(**inputs)
-        # the model receives the processed image and predicts a sequence of words
-        # result is still in form of token IDs
-        
-    return processor.decode(
+
+    caption = processor.decode(
         output[0],
         skip_special_tokens=True
     )
+
+    return caption
 
 # passing 2 pieces of information
 def answer_question(image, question):

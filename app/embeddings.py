@@ -12,9 +12,6 @@ model.eval()
 
 
 def get_image_embedding(image: Image.Image):
-    """
-    Generate a normalized CLIP embedding.
-    """
 
     inputs = processor(
         images=image,
@@ -24,7 +21,11 @@ def get_image_embedding(image: Image.Image):
     with torch.no_grad():
         embedding = model.get_image_features(**inputs)
 
-    # Normalize for cosine similarity
-    embedding = embedding / embedding.norm(dim=-1, keepdim=True)
+    print("EMBEDDING TYPE:", type(embedding))
+
+    embedding = embedding / embedding.norm(
+        dim=-1,
+        keepdim=True
+    )
 
     return embedding.squeeze()
