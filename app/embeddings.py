@@ -1,31 +1,38 @@
-from transformers import CLIPProcessor, CLIPModel
-from PIL import Image
+"""CLIP embeddings. Images and text share one space, so either can search."""
+from functools import lru_cache
+
 import torch
+from transformers import CLIPModel, CLIPProcessor
 
 from app.config import CLIP_MODEL
 
-# Load CLIP once when the server starts
-processor = CLIPProcessor.from_pretrained(CLIP_MODEL)
-model = CLIPModel.from_pretrained(CLIP_MODEL)
 
-model.eval()
-
-
-def get_image_embedding(image: Image.Image):
-
-    inputs = processor(
-        images=image,
-        return_tensors="pt"
+@lru_cache(maxsize=1)
+def _clip():
+    return (
+        CLIPProcessor.from_pretrained(CLIP_MODEL),
+        CLIPModel.from_pretrained(CLIP_MODEL).eval(),
     )
 
-    with torch.no_grad():
-        embedding = model.get_image_features(**inputs)
 
-    print("EMBEDDING TYPE:", type(embedding))
+def _to_unit_vector(features):
+    # Transformers 5 returns an output object here, version 4 a plain tensor.
+    if not isinstance(features, torch.Tensor):
+        features = features.pooler_output
+    features = features / features.norm(dim=-1, keepdim=True)
+    return features.squeeze(0).cpu().numpy().astype("float32")
 
-    embedding = embedding / embedding.norm(
-        dim=-1,
-        keepdim=True
-    )
 
-    return embedding.squeeze()
+def get_image_embedding(image):
+    processor, model = _clip()
+    with torch.inference_mode():
+        return _to_unit_vector(
+            model.get_image_features(**processor(images=image, return_tensors="pt"))
+        )
+
+
+def get_text_embedding(text):
+    processor, model = _clip()
+    inputs = processor(text=[text], return_tensors="pt", padding=True, truncation=True)
+    with torch.inference_mode():
+        return _to_unit_vector(model.get_text_features(**inputs))

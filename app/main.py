@@ -1,124 +1,86 @@
-from fastapi import FastAPI, UploadFile, File, Form
-from fastapi.responses import JSONResponse
-from PIL import Image
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.staticfiles import StaticFiles
 
-import shutil
+from app import vector_store
+from app.config import FRONTEND_DIST, UPLOAD_FOLDER
+from app.embeddings import get_image_embedding, get_text_embedding
+from app.inference import answer_question, generate_caption
+from app.models import ImageRecord, QuestionResponse, SearchResponse
+from app.utils import delete_image, read_image, save_image
 
-from app.config import UPLOAD_FOLDER
-from app.inference import generate_caption, answer_question
-from app.embeddings import get_image_embedding
-from app.vector_store import add_image
-from app.search import search_similar_images
+app = FastAPI(title="VisionQA AI")
 
-app = FastAPI()
+# Endpoints are plain functions, not async, so FastAPI runs the slow model calls
+# in worker threads and the server stays responsive.
 
 
-@app.get("/")
-def home():
-    return {
-        "message": "Vision AI API is running"
+@app.get("/health")
+def health():
+    return {"status": "ok", "images": len(vector_store.metadata)}
+
+
+@app.post("/caption", response_model=ImageRecord)
+def caption_image(image: UploadFile = File(...)):
+    """Caption an image and add it to the searchable library."""
+    picture = read_image(image)
+    caption = generate_caption(picture)
+    embedding = get_image_embedding(picture)
+    image_id = save_image(picture)
+    record = {
+        "id": image_id,
+        "filename": image.filename or "image",
+        "caption": caption,
+        "url": f"/uploads/{image_id}.jpg",
     }
+    vector_store.add_image(record, embedding)
+    return record
 
 
-# -------------------------------------
-# Generate Caption
-# -------------------------------------
-@app.post("/caption")
-async def caption_image(image: UploadFile = File(...)):
-    try:
-
-        save_path = UPLOAD_FOLDER / image.filename
-
-        with open(save_path, "wb") as buffer:
-            shutil.copyfileobj(image.file, buffer)
-
-        pil_image = Image.open(save_path).convert("RGB")
-
-        print("IMAGE TYPE:", type(pil_image))
-        print("IMAGE MODE:", pil_image.mode)
-        print("IMAGE SIZE:", pil_image.size)
-
-        caption = generate_caption(pil_image)
-        
-        
-        # embedding = get_image_embedding(pil_image)
-
-        # add_image(
-        #     image.filename,
-        #     embedding
-        # )
-
-        return {
-            "filename": image.filename,
-            "caption": caption
-        }
-
-    except Exception as e:
-        import traceback
-
-        print("\n===== CAPTION ERROR =====")
-        traceback.print_exc()
-        print("=========================\n")
-
-        raise
-
-
-# -------------------------------------
-# Visual Question Answering
-# -------------------------------------
-@app.post("/ask")
-async def ask_question(
+@app.post("/ask", response_model=QuestionResponse)
+def ask_question(
     image: UploadFile = File(...),
-    question: str = Form(...)
+    question: str = Form(..., min_length=1, max_length=300),
 ):
-    try:
-
-        pil_image = Image.open(image.file)
-
-        answer = answer_question(
-            pil_image,
-            question
-        )
-
-        return {
-            "filename": image.filename,
-            "question": question,
-            "answer": answer
-        }
-
-    except Exception as e:
-        return JSONResponse(
-            status_code=400,
-            content={
-                "error": str(e)
-            }
-        )
+    answer = answer_question(read_image(image), question)
+    return {"question": question, "answer": answer}
 
 
-# -------------------------------------
-# Search Similar Images
-# -------------------------------------
-@app.post("/search")
-async def search_image(image: UploadFile = File(...)):
-    try:
+@app.post("/search", response_model=SearchResponse)
+def search_by_image(
+    image: UploadFile = File(...),
+    top_k: int = Form(5, ge=1, le=20),
+    exclude_id: str | None = Form(None),
+):
+    embedding = get_image_embedding(read_image(image))
+    return {"matches": vector_store.search(embedding, top_k, exclude_id)}
 
-        pil_image = Image.open(image.file)
 
-        embedding = get_image_embedding(pil_image)
+@app.get("/search/text", response_model=SearchResponse)
+def search_by_text(
+    q: str = Query(..., min_length=1, max_length=200),
+    top_k: int = Query(8, ge=1, le=20),
+):
+    return {"matches": vector_store.search(get_text_embedding(q), top_k)}
 
-        matches = search_similar_images(
-            embedding,
-            top_k=5
-        )
 
-        return {
-            "matches": matches
-        }
+@app.get("/images", response_model=list[ImageRecord])
+def images():
+    return vector_store.list_images()
 
-    except Exception as e:
-        return JSONResponse(
-            status_code=400,
-            content={
-                "error": str(e)
-            }
-        )
+
+@app.delete("/images/{image_id}", status_code=204)
+def remove(image_id: str):
+    record = vector_store.remove_image(image_id)
+    if record is None:
+        raise HTTPException(404, "That image is no longer in the library.")
+    delete_image(record["id"])
+
+
+app.mount("/uploads", StaticFiles(directory=UPLOAD_FOLDER), name="uploads")
+
+if FRONTEND_DIST.exists():
+    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="ui")
+else:
+    @app.get("/")
+    def home():
+        return {"message": "VisionQA API is running. Build the frontend to see the UI."}

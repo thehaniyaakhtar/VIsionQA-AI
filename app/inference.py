@@ -1,60 +1,43 @@
-from transformers import (
-    BlipProcessor, 
-    BlipForConditionalGeneration,
-    BlipForQuestionAnswering
-)
+"""BLIP captioning and visual question answering."""
+from functools import lru_cache
+
 import torch
-
-# When the model opens for the first time, Blip ins installed, weights are loaded into memory
-
-# Load the processor (prepare image for the model)
-processor = BlipProcessor.from_pretrained(
-    "Salesforce/blip-image-captioning-base"
+from transformers import (
+    BlipForConditionalGeneration,
+    BlipForQuestionAnswering,
+    BlipProcessor,
 )
 
-# Load the pretrained BLIP model
-caption_model = BlipForConditionalGeneration.from_pretrained(
-    "Salesforce/blip-image-captioning-base"
-)
+from app.config import CAPTION_MODEL, VQA_MODEL
 
-vqa_model = BlipForQuestionAnswering.from_pretrained(
-    "Salesforce/blip-vqa-base"
-)
 
-# Put the model in evaluation mode since only predictions are made
-caption_model.eval()
-vqa_model.eval()
+# Loaded on first use, so the API starts at once and search works without BLIP.
+@lru_cache(maxsize=1)
+def _caption_model():
+    return (
+        BlipProcessor.from_pretrained(CAPTION_MODEL),
+        BlipForConditionalGeneration.from_pretrained(CAPTION_MODEL).eval(),
+    )
+
+
+@lru_cache(maxsize=1)
+def _vqa_model():
+    return (
+        BlipProcessor.from_pretrained(VQA_MODEL),
+        BlipForQuestionAnswering.from_pretrained(VQA_MODEL).eval(),
+    )
+
+
+def _generate(processor, model, **inputs):
+    batch = processor(return_tensors="pt", **inputs)
+    with torch.inference_mode():
+        output = model.generate(**batch, max_new_tokens=40)
+    return processor.decode(output[0], skip_special_tokens=True).strip()
+
 
 def generate_caption(image):
+    return _generate(*_caption_model(), images=image)
 
-    inputs = processor(
-        images=image,
-        return_tensors="pt"
-    )
 
-    with torch.no_grad():
-        output = caption_model.generate(**inputs)
-
-    caption = processor.decode(
-        output[0],
-        skip_special_tokens=True
-    )
-
-    return caption
-
-# passing 2 pieces of information
 def answer_question(image, question):
-    
-    inputs = processor(
-        images = image,
-        text = question,
-        return_tensors = "pt"
-    )
-    
-    with torch.no_grad():
-        output = vqa_model.generate(**inputs)
-        
-    return processor.decode(
-        output[0],
-        skip_special_tokens = True
-    )
+    return _generate(*_vqa_model(), images=image, text=question)
