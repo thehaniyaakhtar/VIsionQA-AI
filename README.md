@@ -1,285 +1,77 @@
-# VisionQA AI Assistant
+# VisionQA AI
 
-A multimodal AI application built with **FastAPI**, **Hugging Face Transformers**, **BLIP**, **CLIP**, and **FAISS**.
+Upload an image, get a caption, ask questions about it, and find it again later by
+describing it.
 
-This project demonstrates three core computer vision capabilities:
+**Built with:** Python, FastAPI, PyTorch, Hugging Face Transformers (BLIP, CLIP), FAISS, React, Vite, Docker
 
-* 🖼️ Image Captioning
-* ❓ Visual Question Answering (VQA)
-* 🔍 Semantic Image Search using CLIP embeddings and FAISS
-
----
-
-## Features
-
-* Upload an image and generate a natural language caption.
-* Ask questions about an uploaded image.
-* Search for visually similar images using vector embeddings.
-* Automatic image embedding generation.
-* Persistent FAISS vector index.
-* Interactive API documentation with Swagger UI.
-
----
-
-## Tech Stack
-
-### Backend
-
-* Python
-* FastAPI
-* PyTorch
-* Hugging Face Transformers
-* Pillow
-* FAISS
-* NumPy
-
-### AI Models
-
-* BLIP Image Captioning
-* BLIP Visual Question Answering
-* OpenAI CLIP (ViT-B/32)
-
----
-
-## Project Structure
+- **Captions** and **answers** come from BLIP.
+- **Search** uses CLIP, which places images and text in the same space, so you can
+  search with a picture or with words ("a dog on a beach").
+- **FAISS** stores the embeddings, and the library is saved to disk between runs.
 
 ```text
-vision-ai/
-
-app/
-│
-├── main.py
-├── inference.py
-├── embeddings.py
-├── vector_store.py
-├── search.py
-├── config.py
-├── models.py
-└── utils.py
-
-uploads/
-faiss/
-
-requirements.txt
-README.md
+React UI ──> FastAPI ──> BLIP   caption, visual question answering
+                    ├──> CLIP   image and text embeddings
+                    └──> FAISS  nearest images by cosine similarity
 ```
 
----
+## Run it
 
-## Installation
-
-### Clone the repository
-
-```bash
-git clone <repository-url>
-
-cd vision-ai
-```
-
----
-
-### Create a virtual environment
-
-Windows
+You need Python 3.10 or newer and Node 20.19 or newer.
 
 ```bash
 python -m venv .venv
-
-.venv\Scripts\activate
-```
-
-Mac/Linux
-
-```bash
-python3 -m venv .venv
-
-source .venv/bin/activate
-```
-
----
-
-### Install dependencies
-
-```bash
+.venv\Scripts\activate          # Windows; on Mac/Linux: source .venv/bin/activate
 pip install -r requirements.txt
+
+cd frontend
+npm install
+npm run build
+cd ..
+
+uvicorn app.main:app
 ```
 
----
+Open http://127.0.0.1:8000. The models (about 2.5 GB in total) download the first
+time each one is used, so the first caption, question and search are slow.
 
-## Running the Application
+To work on the interface, keep the server running and use `npm run dev` in
+`frontend/`.
 
-Start the FastAPI server
+## API
+
+Interactive docs are at `/docs`.
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| `POST` | `/caption` | Caption an image and add it to the library |
+| `POST` | `/ask` | Answer a question about an image |
+| `POST` | `/search` | Find library images similar to an image |
+| `GET` | `/search/text?q=` | Find library images that match a description |
+| `GET` | `/images` | List the library |
+| `DELETE` | `/images/{id}` | Remove an image |
+
+## Deploy
+
+The `Dockerfile` builds the interface and the API into one container listening on
+port 7860, which is what Hugging Face Spaces (Docker) expects. The three models
+need several GB of memory, so small free web hosts will not fit them.
+
+The library is shared by everyone who uses a deployment. Don't upload private
+images to a public one.
+
+## Test
 
 ```bash
-uvicorn app.main:app --reload
+python -m unittest discover -s tests -t .
 ```
 
-If your project does not have an `app` folder and `main.py` is in the project root, run:
+The tests use simple stand-ins for the models, so they run in seconds.
 
-```bash
-uvicorn main:app --reload
-```
+## Limits
 
----
-
-## Open the API
-
-Swagger UI
-
-```
-http://127.0.0.1:8000/docs
-```
-
-ReDoc
-
-```
-http://127.0.0.1:8000/redoc
-```
-
----
-
-## API Endpoints
-
-### Generate Caption
-
-```
-POST /caption
-```
-
-Input
-
-* image
-
-Response
-
-```json
-{
-    "filename": "dog.jpg",
-    "caption": "A brown dog running through a grassy field."
-}
-```
-
----
-
-### Visual Question Answering
-
-```
-POST /ask
-```
-
-Input
-
-* image
-* question
-
-Example question
-
-```
-What color is the car?
-```
-
-Response
-
-```json
-{
-    "filename": "street.jpg",
-    "question": "What color is the car?",
-    "answer": "Blue"
-}
-```
-
----
-
-### Semantic Image Search
-
-```
-POST /search
-```
-
-Input
-
-* image
-
-Response
-
-```json
-{
-    "matches": [
-        {
-            "filename": "dog2.jpg",
-            "similarity": 0.98
-        },
-        {
-            "filename": "husky.jpg",
-            "similarity": 0.95
-        }
-    ]
-}
-```
-
----
-
-## How It Works
-
-### Image Captioning
-
-```
-Image
-
-↓
-
-BLIP
-
-↓
-
-Caption
-```
-
----
-
-### Visual Question Answering
-
-```
-Image
-
-+
-
-Question
-
-↓
-
-BLIP VQA
-
-↓
-
-Answer
-```
-
----
-
-### Semantic Search
-
-```
-Image
-
-↓
-
-CLIP
-
-↓
-
-Embedding
-
-↓
-
-FAISS
-
-↓
-
-Nearest Neighbours
-```
-
----
-
-
-
+- BLIP gives short answers and can be confidently wrong, especially on counting,
+  text in images and anything needing outside knowledge.
+- Search always returns the nearest images, even when nothing really matches. The
+  score is cosine similarity, not a probability.
