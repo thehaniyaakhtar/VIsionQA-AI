@@ -3,6 +3,8 @@
 Upload an image, get a caption, ask questions about it, and find it again later by
 describing it.
 
+**Built with:** Python, FastAPI, PyTorch, Hugging Face Transformers (BLIP, CLIP), FAISS, React, Vite, Docker
+
 - **Captions** and **answers** come from BLIP.
 - **Search** uses CLIP, which places images and text in the same space, so you can
   search with a picture or with words ("a dog on a beach").
